@@ -26,6 +26,11 @@ class ActionMap:
         mask = change >= 2                       # changed in at least two frame-pairs
         mask[:3] = False                         # desktop status bar (clock ticks every second)
         mask[-2:] = False                        # taskbar / bottom edge
+        mask[:, :4] = False                      # side docks / browser sidebars (icons animate)
+        mask[:, -4:] = False
+        moved = (np.abs(np.diff(f, axis=0)) > 18).any(axis=0)[3:-2, 2:-2]
+        if moved.mean() > 0.5:
+            return None                          # switched page/window: the viewer needs the whole screen
         if mask.sum() < 12:
             return None                          # nothing happening
         # drop isolated specks (mouse cursor trail is thin; UI changes are blocky)
@@ -33,6 +38,10 @@ class ActionMap:
         y0, y1 = np.percentile(ys, [5, 95])
         x0, x1 = np.percentile(xs, [5, 95])
         bw, bh = (x1 - x0 + 1) / W, (y1 - y0 + 1) / H
+        # something you do keeps changing the area; a pop-up notification changes it once
+        box = (np.abs(np.diff(f, axis=0)) > 18)[:, int(y0):int(y1) + 1, int(x0):int(x1) + 1]
+        if (box.reshape(len(box), -1).sum(axis=1) >= 2).sum() < 3:
+            return None
         if bw * bh > max_area:
             return None                          # action is spread out: no zoom
         scale = float(np.clip(0.85 / max(bw, bh), min_scale, max_scale))

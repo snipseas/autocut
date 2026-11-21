@@ -75,7 +75,8 @@ HALLUCINATIONS = {"you", "thank you", "thanks for watching", "thank you for watc
 RESTART_LOOKAHEAD = 2      # chunks after an attempt that may hold the retake
 RESTART_WINDOW = 8.0       # s
 ABANDONED_WINDOW = 20.0    # s: a cut-off phrase may be picked up again after a longer silent stretch
-FILLER_WORDS = {"um", "umm", "uh", "uhm", "erm", "hmm", "mm", "ok", "okay", "so", "yeah", "no", "alright"}
+FILLER_WORDS = {"um", "umm", "uh", "uhh", "uhm", "erm", "hmm", "hm", "mm", "mhm", "ahem", "ah", "ahh", "ok", "okay", "so",
+                "yeah", "no", "alright"}
 JOINERS = {"and", "so", "then", "to", "the", "a", "now", "just", "you", "click", "go", "or", "but"}
 
 
@@ -202,6 +203,81 @@ def restart_point(cur, nxt, abandoned, adjacent):
     return None
 
 
+REDO_GAP = 3.0         # s: a sentence said again this soon after is a redo, even if it sounded finished
+REDO_SIMILAR = 0.65    # how alike the two attempts must sound (letters, 0-1)
+OPENING_WINDOW = 12.0  # s: same opening words said again within this long
+
+
+def redo_point(cur, nxt, gap):
+    """Index in cur where a sentence starts that the very next phrase says again, else None.
+    Catches retakes Whisper heard as complete sentences, so they carry no break-off dash:
+      "...recognize each other's."  -> "...recognize each player's real IP"
+      "Here's the fixing."          -> "Here are the fixes in order."
+      "...its port. Usually that one" -> "Usually, that is one of three things"
+      "If you do see this better"   ... "If you do see the error"   (same opening, longer pause)
+    """
+    words = [w["word"] for w in cur]
+    for q in range(min(3, len(nxt))):                  # the retake may start with "now," / "so,"
+        if q and norm(nxt[q - 1]["word"]) not in JOINERS | FILLER_WORDS:
+            break
+        p = _redo_at(words, [w["word"] for w in nxt[q:]], gap)
+        if p is not None:
+            return p
+    return None
+
+
+def _redo_at(words, nt, gap):
+    # same opening words, and little else said: an attempt given up on
+    k = 0
+    while k < len(words) and k < len(nt) and same(words[k], nt[k]):
+        k += 1
+    if gap <= OPENING_WINDOW and k >= 4 and len(words) - k <= 2 and len(nt) > k:
+        return 0
+    # a few words that trail off with no punctuation ("until then you go"), picked up again a
+    # little later as "and tell them you get...": Whisper didn't mark the break-off, but it didn't
+    # end the sentence either. Allowed a longer pause and a different first word, if it sounds alike.
+    unfinished = len(words) <= 5 and not re.search(r"[.?!,;:]$", words[-1].strip())
+    if gap > REDO_GAP and not (unfinished and gap <= ABANDONED_WINDOW):
+        return None
+    nxt_text = " ".join(norm(w) for w in nt)
+    for p in range(len(words)):
+        if p and not re.search(r"[.?!]$", words[p - 1].strip()):
+            continue                                   # only from the start of a sentence
+        tail = words[p:]
+        loose = unfinished and p == 0 and (gap > REDO_GAP or not same(tail[0], nt[0]))
+        if not 2 <= len(tail) <= 10 or not (same(tail[0], nt[0]) or loose):
+            continue
+        # "...and restart, to clear it up." then "To clear it on the player side": Whisper heard the
+        # first as the end of a sentence and the second as a new one, so they are two sentences
+        if tail[0][:1].islower() and nt[0][:1].isupper() and p == 0:
+            continue
+        a = text_of(tail)
+        if len(a) >= 10 and SequenceMatcher(None, a, nxt_text[:len(a) + 2]).ratio() >= (0.7 if loose else REDO_SIMILAR):
+            return p
+    return None
+
+
+PAIR_SIMILAR = 0.8     # a whole sentence said again one phrase later must be this alike
+
+
+def pair_redo(cur, mid, nxt, after, gap):
+    """A sentence and the phrase after it, both said again:
+      "Wanna play this mod with friends?" "Sparked Host Minecraft hosting is in the description."
+      "Want to play these mods with friends?" "Sparked Host is in the link down below."
+    Returns 0 (drop cur, and mid with it) or None. The phrase in between must be short or match
+    the one after the retake, so two different steps that start alike ("Click Save Content.")
+    are never taken for a retake."""
+    if gap > OPENING_WINDOW or len(cur) < 5 or norm(cur[0]["word"])[:2] != norm(nxt[0]["word"])[:2]:   # "wanna" ~ "want"
+        return None
+    a, b = text_of([w["word"] for w in cur]), text_of([w["word"] for w in nxt])
+    if SequenceMatcher(None, a, b[:len(a) + 2]).ratio() < PAIR_SIMILAR:
+        return None
+    m, f = text_of([w["word"] for w in mid]), text_of([w["word"] for w in after])
+    if len(mid) <= 4 or (f and SequenceMatcher(None, m, f[:len(m) + 2]).ratio() >= 0.5):
+        return 0
+    return None
+
+
 def compute_chunks(transcript):
     """Cut list from pause-separated speech chunks: drop abandoned attempts, keep the complete retake."""
     log = []
@@ -226,13 +302,22 @@ def compute_chunks(transcript):
             log.append(("filler", c["start"], c["end"], c["text"]))
             continue
         end = c["end"]
-        for n, nxt in enumerate(chunks[i + 1:i + 1 + RESTART_LOOKAHEAD]):
+        # the next phrases with words in them (a click or breath heard as nothing doesn't count)
+        ahead = [k for k in range(i + 1, len(chunks)) if chunks[k]["toks"]][:RESTART_LOOKAHEAD]
+        for n, k in enumerate(ahead):
+            nxt = chunks[k]
+            gap = nxt["start"] - c["end"]
             window = ABANDONED_WINDOW if (cut_off(c) and n == 0) else RESTART_WINDOW
-            if nxt["start"] - c["end"] > window or not nxt["toks"]:
-                break
-            p = restart_point(toks, nxt["toks"], cut_off(c), n == 0)
+            p = redo_point(toks, nxt["toks"], gap) if n == 0 else None
+            if n == 1 and p is None:
+                p = pair_redo(toks, chunks[ahead[0]]["toks"], nxt["toks"],
+                              next((chunks[j]["toks"] for j in range(k + 1, len(chunks)) if chunks[j]["toks"]), []), gap)
+            if p is None:
+                if gap > window:
+                    break
+                p = restart_point(toks, nxt["toks"], cut_off(c), n == 0)
             if p is not None:
-                skip.update(range(i + 1, i + 1 + n))   # chunks between attempt and retake
+                skip.update(range(i + 1, k))   # chunks between attempt and retake
                 said = " ".join(w["word"] for w in toks[p:])
                 if p == 0:
                     log.append(("retake", c["start"], c["end"], f'"{said}" -> said again'))

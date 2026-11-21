@@ -177,12 +177,23 @@ The same names work as environment variables for a single run, and those win ove
 2. Each stretch of speech is transcribed twice with [faster-whisper](https://github.com/SYSTRAN/faster-whisper):
    once plainly for the words and timing, and once primed to write stutters down, which reveals
    sentences that were broken off.
-3. A phrase is dropped when the next one or two phrases say it again (a retake), when it is only
-   filler, or when it is noise the model heard as words. A repeated joining word across a pause
-   ("and ... and click") is trimmed to one.
+3. A phrase is dropped when it is said again (a retake), when it is only filler ("um", "okay",
+   a throat-clear), or when it is noise the model heard as words. A retake counts when:
+   - the attempt was broken off and the next phrases pick it up again;
+   - a finished-sounding sentence is said again, reworded, within 3 s ("Here's the fixing." →
+     "Here are the fixes in order.");
+   - a phrase is mostly the opening of the next one, within 12 s ("If you do see this" → "If you do
+     see the error…");
+   - a sentence and the phrase after it are both said again ("Wanna play this with friends? Link
+     below." → "Want to play these mods with friends? Link below."). A short repeated instruction
+     like "Click Save Content." is never treated as a retake.
+
+   A repeated joining word across a pause ("and ... and click") is trimmed to one.
 4. What is left is joined. Pauses longer than 0.8 s are closed up. Where two seconds or more of
    footage were skipped the cut gets a dissolve; shorter cuts are hard cuts.
-5. Clips of three seconds or more get a zoom when the changing part of the screen is small.
+5. Clips of three seconds or more get a zoom when the changing part of the screen is small and keeps
+   changing. Thin strips at the screen edges (status bar, docks, browser sidebars) are ignored, and
+   there is no zoom when the whole page switches or when the only change is a pop-up notification.
 
 The thresholds are constants at the top of `cuts.py`, `build.py` and `zoom.py`.
 

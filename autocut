@@ -162,7 +162,7 @@ model_tag=""; [ "$MODEL" = small.en ] || model_tag=".${MODEL//\//_}"   # a diffe
 cache="$HOME_DIR/cache/$name${vocab:+.$(echo "$vocab" | md5sum | cut -c1-8)}$model_tag.v2.json"   # v2: two-pass transcripts
 if [ ! -f "$cache" ] || [ "$raw" -nt "$cache" ]; then
   echo "Transcribing $name ..."
-  "$PY" -I "$HOME_DIR/transcribe.py" "$raw" "$cache" --vocab "$vocab" --model "$MODEL" --device "$DEVICE" 2>&1 | grep -v -i warning || true
+  "$PY" -I "$HOME_DIR/transcribe.py" "$raw" "$cache" --vocab "$vocab" --model "$MODEL" --device "$DEVICE" </dev/null 2>&1 | grep -v -i warning || true
   [ -s "$cache" ] || die "transcription failed"
 fi
 
@@ -195,7 +195,7 @@ echo "Building project from template: $(basename "$template")"
 extra=()
 [ -n "$script" ] && extra=(--script "$script" --img-dir "$IMAGES/$(basename "${out%.kdenlive}")" $offline)
 [ -n "$music" ] && [ "$music" != none ] && extra+=(--music "$music")
-result=$(cd "$HOME_DIR" && "$PY" -I build.py "$raw" "$cache" "$template" "$out" $zoom --accent "${accent:-0x3b82f6}" "${extra[@]}")
+result=$(cd "$HOME_DIR" && "$PY" -I build.py "$raw" "$cache" "$template" "$out" $zoom --accent "${accent:-0x3b82f6}" "${extra[@]}" </dev/null)
 echo "$result" | grep -E '^(cut (retake|filler|noise|stutter)|zoom|image)' || true
 last=$(echo "$result" | tail -1 | grep -o "'last_frame': [0-9]*" | grep -o '[0-9]*$')
 echo "$result" | tail -1
@@ -205,7 +205,7 @@ if [ "$render" = 1 ]; then
   mkdir -p "$EXPORTS"
   mp4="$EXPORTS/$(basename "${out%.kdenlive}").mp4"
   echo "Rendering 1920x1080 60fps ..."
-  "$HOME_DIR/render.sh" "$out" "$mp4" "$last" >/dev/null || die "render failed (the project is fine; open it in Kdenlive, or see autocut --check)"
+  "$HOME_DIR/render.sh" "$out" "$mp4" "$last" </dev/null >/dev/null || die "render failed (the project is fine; open it in Kdenlive, or see autocut --check)"
   [ -s "$mp4" ] || die "render produced no video (the project is fine; open it in Kdenlive, or see autocut --check)"
   echo "Video:   $mp4"
 fi
