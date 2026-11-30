@@ -77,6 +77,7 @@ RESTART_WINDOW = 8.0       # s
 ABANDONED_WINDOW = 20.0    # s: a cut-off phrase may be picked up again after a longer silent stretch
 FILLER_WORDS = {"um", "umm", "uh", "uhh", "uhm", "erm", "hmm", "hm", "mm", "mhm", "ahem", "ah", "ahh", "ok", "okay", "so",
                 "yeah", "no", "alright"}
+CONNECTIVES = {"and", "so", "then", "now", "or", "but", "just"}   # "And then" alone says nothing
 JOINERS = {"and", "so", "then", "to", "the", "a", "now", "just", "you", "click", "go", "or", "but"}
 
 
@@ -175,6 +176,10 @@ def restart_point(cur, nxt, abandoned, adjacent):
             k = 0
             while k < len(tail) and q + k < len(nt) and same(tail[k], nt[q + k], k == len(tail) - 1):
                 k += 1
+            # "and then" on its own matches anything starting "and then...": it must be the very next
+            # phrase, or a phrase said in between would be thrown away with it
+            if k == len(tail) and not adjacent and all(norm(w) in CONNECTIVES for w in tail):
+                continue
             if k == len(tail) and (k >= 2 or (adjacent and abandoned and len(norm(tail[-1])) < len(norm(nt[q])))):
                 return p
             # cut off, and a later phrase starts the same way: 2+ words if next, 3+ if one phrase later
@@ -241,18 +246,27 @@ def _redo_at(words, nt, gap):
         return None
     nxt_text = " ".join(norm(w) for w in nt)
     for p in range(len(words)):
-        if p and not re.search(r"[.?!]$", words[p - 1].strip()):
-            continue                                   # only from the start of a sentence
+        # from the start of a sentence, or of a clause ("...a lighter pack or turn down the setting."
+        # -> "Or turn down the shader settings by going to...")
+        clause = p and norm(words[p]) in {"or", "and", "but", "so"} and len(words) - p >= 3
+        if p and not re.search(r"[.?!]$", words[p - 1].strip()) and not clause:
+            continue
         tail = words[p:]
         loose = unfinished and p == 0 and (gap > REDO_GAP or not same(tail[0], nt[0]))
-        if not 2 <= len(tail) <= 10 or not (same(tail[0], nt[0]) or loose):
+        if not 2 <= len(tail) <= 16:
+            continue
+        a = text_of(tail)
+        sim = SequenceMatcher(None, a, nxt_text[:len(a) + 2]).ratio()
+        # a misheard first word ("As bone protection only..." -> "And spawn protection only...")
+        # or a long sentence: only when the two attempts are clearly the same words
+        strict = len(tail) > 10 or not (same(tail[0], nt[0]) or loose)
+        if strict and sim < 0.75:
             continue
         # "...and restart, to clear it up." then "To clear it on the player side": Whisper heard the
         # first as the end of a sentence and the second as a new one, so they are two sentences
         if tail[0][:1].islower() and nt[0][:1].isupper() and p == 0:
             continue
-        a = text_of(tail)
-        if len(a) >= 10 and SequenceMatcher(None, a, nxt_text[:len(a) + 2]).ratio() >= (0.7 if loose else REDO_SIMILAR):
+        if len(a) >= 10 and sim >= (0.7 if loose else REDO_SIMILAR):
             return p
     return None
 
@@ -273,7 +287,10 @@ def pair_redo(cur, mid, nxt, after, gap):
     if SequenceMatcher(None, a, b[:len(a) + 2]).ratio() < PAIR_SIMILAR:
         return None
     m, f = text_of([w["word"] for w in mid]), text_of([w["word"] for w in after])
-    if len(mid) <= 4 or (f and SequenceMatcher(None, m, f[:len(m) + 2]).ratio() >= 0.5):
+    # "...whitelist server -" "But do keep in mind -" "But do keep in mind, when you start...":
+    # the middle one is just another try at the retake
+    tries_again = SequenceMatcher(None, m, b[:len(m) + 2]).ratio() >= 0.7
+    if len(mid) <= 4 or tries_again or (f and SequenceMatcher(None, m, f[:len(m) + 2]).ratio() >= 0.5):
         return 0
     return None
 
@@ -298,7 +315,7 @@ def compute_chunks(transcript):
             # nothing said, a stray "Thank you." Whisper hears in a click, or it echoing its prompt
             log.append(("noise", c["start"], c["end"], c["text"]))
             continue
-        if text in FILLERS or all(norm(w["word"]) in FILLER_WORDS for w in toks):
+        if text in FILLERS or all(norm(w["word"]) in FILLER_WORDS | CONNECTIVES for w in toks):
             log.append(("filler", c["start"], c["end"], c["text"]))
             continue
         end = c["end"]

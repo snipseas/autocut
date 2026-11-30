@@ -42,6 +42,7 @@ autocut: raw screen recording -> edited Kdenlive project (and optionally a 1080p
     --script FILE         your script; [[keywords]] and [links](url) pop up as images when said
     --offline             keyword images only from your keywords folder (no web lookups)
     --no-zoom             no automatic zoom-ins
+    --no-blur             don't blur public IP addresses that show on screen
     --template FILE       use any finished project as the style template instead of a brand
 
   autocut --brands        list brands
@@ -84,6 +85,8 @@ check() {
   done
   if [ -x "$PY" ] && "$PY" -I -c 'import faster_whisper, numpy' 2>/dev/null; then ok "python environment"
   else miss "python environment  (run $HOME_DIR/install.sh)"; fi
+  if command -v tesseract >/dev/null; then ok "tesseract (blurs IP addresses on screen)"
+  else note "no tesseract: IP addresses on screen will not be blurred (install tesseract)"; fi
   if c=$("$HOME_DIR/render.sh" --which 2>/dev/null); then ok "melt for --render: $c"
   else note "no melt found: projects still build, but --render needs Kdenlive (Flatpak) or melt"; fi
   if [ -d "$HF_HOME/hub/models--Systran--faster-whisper-$MODEL" ]; then ok "speech model $MODEL ($DEVICE)"
@@ -124,12 +127,13 @@ case "${1:-}" in
   -h|--help|"") usage; exit 0 ;;
 esac
 
-raw="" render=0 zoom="--zoom" template="" brand="" script="" offline=""
+raw="" render=0 zoom="--zoom" template="" brand="" script="" offline="" blur=1
 value() { [ $# -ge 2 ] || die "$1 needs a value (see autocut --help)"; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --render) render=1 ;;
     --no-zoom) zoom="" ;;
+    --no-blur) blur=0 ;;
     --offline) offline="--offline" ;;
     --template) value "$@"; template="$2"; shift ;;
     --brand) value "$@"; brand="$2"; shift ;;
@@ -191,11 +195,20 @@ mkdir -p "$PROJECTS"
 out="$PROJECTS/$name (autocut).kdenlive"
 n=2; while [ -e "$out" ]; do out="$PROJECTS/$name (autocut $n).kdenlive"; n=$((n + 1)); done
 
+# public IP addresses on screen (server address, a player's IP in a log) are blurred in a copy
+# of the recording that the project uses; the original is never changed
+media="$raw"
+if [ "$blur" = 1 ]; then
+  echo "Checking the screen for IP addresses ..."
+  media=$(cd "$HOME_DIR" && "$PY" -I redact.py "$raw" "$HOME_DIR/cache/$name.scan.json" \
+          "$IMAGES/$(basename "${out%.kdenlive}")/$name (blurred).mp4" </dev/null) || die "blurring failed (--no-blur skips it)"
+fi
+
 echo "Building project from template: $(basename "$template")"
 extra=()
 [ -n "$script" ] && extra=(--script "$script" --img-dir "$IMAGES/$(basename "${out%.kdenlive}")" $offline)
 [ -n "$music" ] && [ "$music" != none ] && extra+=(--music "$music")
-result=$(cd "$HOME_DIR" && "$PY" -I build.py "$raw" "$cache" "$template" "$out" $zoom --accent "${accent:-0x3b82f6}" "${extra[@]}" </dev/null)
+result=$(cd "$HOME_DIR" && "$PY" -I build.py "$media" "$cache" "$template" "$out" $zoom --accent "${accent:-0x3b82f6}" "${extra[@]}" </dev/null)
 echo "$result" | grep -E '^(cut (retake|filler|noise|stutter)|zoom|image)' || true
 last=$(echo "$result" | tail -1 | grep -o "'last_frame': [0-9]*" | grep -o '[0-9]*$')
 echo "$result" | tail -1

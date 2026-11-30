@@ -12,9 +12,9 @@ missing=()
 for c in ffmpeg ffprobe fc-match column; do command -v "$c" >/dev/null || missing+=("$c"); done
 if [ ${#missing[@]} -gt 0 ]; then
   echo "Missing programs: ${missing[*]}"
-  echo "  Arch:          sudo pacman -S ffmpeg fontconfig util-linux"
-  echo "  Debian/Ubuntu: sudo apt install ffmpeg fontconfig bsdextrautils"
-  echo "  Fedora:        sudo dnf install ffmpeg fontconfig util-linux"
+  echo "  Arch:          sudo pacman -S ffmpeg fontconfig util-linux tesseract tesseract-data-eng"
+  echo "  Debian/Ubuntu: sudo apt install ffmpeg fontconfig bsdextrautils tesseract-ocr"
+  echo "  Fedora:        sudo dnf install ffmpeg fontconfig util-linux tesseract"
   echo "Install them and run this again."
   exit 1
 fi

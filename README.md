@@ -20,6 +20,7 @@ which `--offline` turns off.
 
 - Linux
 - `ffmpeg`, `fontconfig` (`fc-match`) and `column` (util-linux)
+- `tesseract` (optional, recommended): reads the screen so IP addresses can be blurred
 - Python 3.10 or newer. If you have [uv](https://docs.astral.sh/uv/), the installer uses it and fetches
   a suitable Python for you.
 - [Kdenlive](https://kdenlive.org) to open the projects. `--render` uses the `melt` that ships with it
@@ -80,6 +81,7 @@ printed list than in a finished video.
 | `--template FILE` | Use any finished project as the style, without registering a brand |
 | `--offline` | Never look images up online; use your own images or text cards |
 | `--no-zoom` | No automatic zoom-ins |
+| `--no-blur` | Don't blur IP addresses on screen |
 | `--brands` | List your brands |
 | `--set-brand NAME PROJECT [COLOR] [MUSIC] [HEARD]` | Add or change a brand |
 | `--check` | Check that everything is installed and set up |
@@ -201,8 +203,9 @@ The thresholds are constants at the top of `cuts.py`, `build.py` and `zoom.py`.
 
 - **English only.** The default model and the filler-word lists are English.
 - **1920x1080 at 60 fps.** Zooms, card positions and the render assume it.
-- **It does not blur anything.** If a password or key is on screen in the take, it is in the video.
-  Check before publishing.
+- **It only blurs IP addresses.** Public IPv4 addresses on screen (the server address in the panel,
+  a player's IP in a console log) are found with tesseract and pixelated in a copy of the recording
+  that the project uses. Passwords, keys and tokens are not detected, so check before publishing.
 - **It follows your voice.** Stretches where you click without speaking are cut, so talk through
   what you do.
 - One recording per video.
