@@ -36,4 +36,25 @@ done
 for _ in $(seq 30); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
 kill -0 "$pid" 2>/dev/null && { echo "melt did not stop; killing"; kill -KILL -- -"$pid"; }
 rm -f "$log"
+
+# Loudness: YouTube turns loud videos down but never turns quiet ones up, so bring the mix to
+# its -14 LUFS with peaks under -1 dB (the limiter aims at -2: AAC overshoots a little).
+# Two passes: measure, then one linear gain change, so the voice isn't compressed.
+# The video stream is copied untouched. AUTOCUT_LUFS sets the target; "off" skips it.
+target="${AUTOCUT_LUFS:--14}"
+if [ "$target" != off ] && [ -s "$out" ]; then
+  m=$(ffmpeg -nostdin -hide_banner -i "$out" -vn -af "loudnorm=I=$target:TP=-2:LRA=11:print_format=json" -f null - 2>&1 \
+      | sed -n '/^{/,/^}/p')
+  get() { sed -n "s/.*\"$1\" : \"\([^\"]*\)\".*/\1/p" <<< "$m"; }
+  if [ -n "$(get input_i)" ]; then
+    norm="${out%.*}.loudnorm.mp4"
+    if ffmpeg -nostdin -v error -y -i "$out" -map 0 -c:v copy -c:a aac -b:a 384k -ar 48000 -movflags +faststart \
+         -af "loudnorm=I=$target:TP=-2:LRA=11:measured_I=$(get input_i):measured_TP=$(get input_tp):measured_LRA=$(get input_lra):measured_thresh=$(get input_thresh):offset=$(get target_offset):linear=true" \
+         "$norm"; then
+      mv "$norm" "$out"
+    else
+      rm -f "$norm"; echo "loudness pass failed; the video is left at its original level" >&2
+    fi
+  fi
+fi
 ffprobe -v error -show_entries format=duration -of csv=p=0 "$out"

@@ -37,7 +37,7 @@ usage() {
 autocut: raw screen recording -> edited Kdenlive project (and optionally a 1080p60 MP4)
 
   autocut RECORDING.mp4 [options]
-    --render              also export 1920x1080 60fps H.264/AAC MP4
+    --render              also export 1920x1080 60fps H.264/AAC MP4, at YouTube loudness (-14 LUFS)
     --brand NAME          which brand's look to use (default: guessed from what you say, then from the script)
     --script FILE         your script; [[keywords]] and [links](url) pop up as images when said
     --offline             keyword images only from your keywords folder (no web lookups)

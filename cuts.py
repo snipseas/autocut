@@ -180,11 +180,22 @@ def restart_point(cur, nxt, abandoned, adjacent):
             # phrase, or a phrase said in between would be thrown away with it
             if k == len(tail) and not adjacent and all(norm(w) in CONNECTIVES for w in tail):
                 continue
-            if k == len(tail) and (k >= 2 or (adjacent and abandoned and len(norm(tail[-1])) < len(norm(nt[q])))):
+            # "...you can turn on offline mode." [another sentence] "Offline mode means...": a
+            # finished sentence isn't an attempt, so a phrase further on only retakes an unfinished one
+            if k == len(tail) and not adjacent and re.search(r"[.?!]$", tail[-1].strip()) and not tail[-1].strip().endswith("..."):
+                continue
+            # "if" ... "If your client can't...": a lone word or two that the next phrase starts with
+            lone = adjacent and p == 0 and q == 0 and len(cur) <= 2
+            if k == len(tail) and (k >= 2 or lone or (adjacent and abandoned and len(norm(tail[-1])) < len(norm(nt[q])))):
                 return p
             # cut off, and a later phrase starts the same way: 2+ words if next, 3+ if one phrase later
             if abandoned and q == 0 and k >= (2 if adjacent else 3):
                 return p
+            # cut off, and said again with a different first word that is just a mishearing of the
+            # same one ("Rooting guide is in the description bell -" -> "reading guide is in the
+            # description down below"): 4+ words match after it, from the start of a sentence
+            if abandoned and q == 1 and p >= 1 and k >= 4 and (p == 1 or re.search(r"[.?!]$", cur[p - 2]["word"].strip())):
+                return p - 1
     # reworded restart of the last sentence ("...menu. It allows you -" -> "It lets you spawn vehicles")
     if adjacent and abandoned:
         for p in range(len(cur) - 1):
@@ -295,6 +306,12 @@ def pair_redo(cur, mid, nxt, after, gap):
     return None
 
 
+def is_filler(toks):
+    """Says nothing: "okay", "um", "there we go", or only connecting words ("And then...")."""
+    text = " ".join(norm(w["word"]) for w in toks).strip()
+    return text in FILLERS or all(norm(w["word"]) in FILLER_WORDS | CONNECTIVES for w in toks)
+
+
 def compute_chunks(transcript):
     """Cut list from pause-separated speech chunks: drop abandoned attempts, keep the complete retake."""
     log = []
@@ -315,12 +332,13 @@ def compute_chunks(transcript):
             # nothing said, a stray "Thank you." Whisper hears in a click, or it echoing its prompt
             log.append(("noise", c["start"], c["end"], c["text"]))
             continue
-        if text in FILLERS or all(norm(w["word"]) in FILLER_WORDS | CONNECTIVES for w in toks):
+        if is_filler(toks):
             log.append(("filler", c["start"], c["end"], c["text"]))
             continue
         end = c["end"]
         # the next phrases with words in them (a click or breath heard as nothing doesn't count)
-        ahead = [k for k in range(i + 1, len(chunks)) if chunks[k]["toks"]][:RESTART_LOOKAHEAD]
+        # ("Okay." between an attempt and its retake doesn't count either: it gets cut anyway)
+        ahead = [k for k in range(i + 1, len(chunks)) if chunks[k]["toks"] and not is_filler(chunks[k]["toks"])][:RESTART_LOOKAHEAD]
         for n, k in enumerate(ahead):
             nxt = chunks[k]
             gap = nxt["start"] - c["end"]
@@ -375,7 +393,9 @@ def compute_chunks(transcript):
     pieces = [p[:2] for p in pieces if p[1] - p[0] > 0.2]
     merged = []
     for s, e in pieces:
-        if merged and s - merged[-1][1] <= MAX_SILENCE:
+        # close short pauses, but never across something that was cut ("...vanilla. Okay. So how...")
+        cut_between = merged and any(merged[-1][1] <= a < s and b > a for _, a, b, _ in log)
+        if merged and s - merged[-1][1] <= MAX_SILENCE and not cut_between:
             merged[-1][1] = max(merged[-1][1], e)
         else:
             merged.append([s, e])
