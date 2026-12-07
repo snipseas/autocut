@@ -37,11 +37,12 @@ for _ in $(seq 30); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
 kill -0 "$pid" 2>/dev/null && { echo "melt did not stop; killing"; kill -KILL -- -"$pid"; }
 rm -f "$log"
 
-# Loudness: YouTube turns loud videos down but never turns quiet ones up, so bring the mix to
-# its -14 LUFS with peaks under -1 dB (the limiter aims at -2: AAC overshoots a little).
+# Loudness (optional, off by default: the Kdenlive mix is rendered as is). Set AUTOCUT_LUFS to a
+# target such as -14 (YouTube's) to bring the mix there with peaks under -1 dB (the limiter aims
+# at -2: AAC overshoots a little).
 # Two passes: measure, then one linear gain change, so the voice isn't compressed.
-# The video stream is copied untouched. AUTOCUT_LUFS sets the target; "off" skips it.
-target="${AUTOCUT_LUFS:--14}"
+# The video stream is copied untouched.
+target="${AUTOCUT_LUFS:-off}"
 if [ "$target" != off ] && [ -s "$out" ]; then
   m=$(ffmpeg -nostdin -hide_banner -i "$out" -vn -af "loudnorm=I=$target:TP=-2:LRA=11:print_format=json" -f null - 2>&1 \
       | sed -n '/^{/,/^}/p')

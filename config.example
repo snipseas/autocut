@@ -20,7 +20,7 @@
 # cpu or cuda (cuda needs an NVIDIA card with the CUDA 12 + cuDNN libraries installed)
 #AUTOCUT_DEVICE=cpu
 
-# Loudness of --render output in LUFS (YouTube's target is -14), or "off" to leave it as mixed
+# Loudness target for --render output in LUFS, e.g. -14 (YouTube's); default "off" keeps the mix as is
 #AUTOCUT_LUFS=-14
 
 # Command to run melt for --render. Default: the Kdenlive Flatpak's melt, else melt on your PATH.

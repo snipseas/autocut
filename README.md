@@ -169,7 +169,7 @@ mkdir -p ~/.config/autocut && cp ~/.local/share/autocut/config.example ~/.config
 | `AUTOCUT_KEYWORDS` | `~/Videos/media imports/keywords` | Your own keyword images |
 | `AUTOCUT_MODEL` | `small.en` | Speech model; `medium.en` is slower and more accurate |
 | `AUTOCUT_DEVICE` | `cpu` | `cuda` to use an NVIDIA card (needs CUDA 12 and cuDNN installed) |
-| `AUTOCUT_LUFS` | `-14` | Loudness of `--render` output (YouTube's target); `off` leaves the mix as is |
+| `AUTOCUT_LUFS` | `off` | Loudness target for `--render` output in LUFS, e.g. `-14` (YouTube's); `off` renders the mix as is |
 | `AUTOCUT_MELT` | found automatically | Command used to run `melt` |
 
 The same names work as environment variables for a single run, and those win over the file.
